@@ -27,13 +27,25 @@ def analyze_text(request: AnalysisRequest):
     """
     Endpoint qui reçoit du texte, l'envoie à Gemini et renvoie l'analyse structurée.
     """
-    if not request.text.strip():
-        raise HTTPException(status_code=400, detail="Le texte fourni ne peut pas être vide.")
+    if len(request.text.strip()) < 3 :
+        raise HTTPException(status_code=400, detail="Le texte fourni doit être supérieur à 3 caractères pour être analysé.")
+
+
 
     try:
         # Appel du service Gemini
         result = analyze_text_with_gemini(request.text)
-        return result
+
+        # Si Gemini a renvoyé des listes vides car le texte n'a aucun sens
+        if not result.vocabulary and not result.grammar and not result.quiz:
+            raise HTTPException(
+                status_code=422, 
+                detail="Le texte fourni ne semble pas être un contenu pédagogique, compréhensible ou bien pas chinois."
+            )
+        else :
+            return result
+
+        
     except Exception as e:
         # En cas d'erreur de l'API ou de réseau, on renvoie un code 500
         raise HTTPException(
