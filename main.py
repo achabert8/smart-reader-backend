@@ -1,35 +1,42 @@
-from fastapi import FastAPI
+from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from app.schemas import AnalysisRequest, TextAnalysisResponse
+from app.services import analyze_text_with_gemini
 
-# 1. Initialiser l'application FastAPI
 app = FastAPI(
     title="Smart Reader Assistant API",
     description="API d'analyse de documents pédagogiques via Gemini",
     version="1.0.0"
 )
 
-# 2. Configurer le CORS (Cross-Origin Resource Sharing)
-# Permet au futur Frontend (Flutter / Next.js) de communiquer avec l'API sans blocage navigateur
+# Configuration CORS
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],  # En développement local, on autorise toutes les origines
+    allow_origins=["*"],
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
 )
 
-# 3. Route de test (Healthcheck)
 @app.get("/")
 def read_root():
     return {"message": "Bienvenue sur l'API Smart Reader Assistant !"}
 
-# 4. Première route POST pour l'analyse de texte
-@app.post("/analyze-text")
+@app.post("/analyze-text", response_model=TextAnalysisResponse)
 def analyze_text(request: AnalysisRequest):
-    # Pour aujourd'hui, on valide la réception du texte et on renvoie un retour temporaire (mock)
-    return {
-        "status": "success",
-        "received_text": request.text,
-        "message": "Endpoint prêt pour la connexion avec Gemini au Jour 4 !"
-    }
+    """
+    Endpoint qui reçoit du texte, l'envoie à Gemini et renvoie l'analyse structurée.
+    """
+    if not request.text.strip():
+        raise HTTPException(status_code=400, detail="Le texte fourni ne peut pas être vide.")
+
+    try:
+        # Appel du service Gemini
+        result = analyze_text_with_gemini(request.text)
+        return result
+    except Exception as e:
+        # En cas d'erreur de l'API ou de réseau, on renvoie un code 500
+        raise HTTPException(
+            status_code=500, 
+            detail=f"Erreur lors de l'analyse avec Gemini : {str(e)}"
+        )
