@@ -1,8 +1,9 @@
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, UploadFile, File
 from fastapi.middleware.cors import CORSMiddleware
 from app.schemas import AnalysisRequest, TextAnalysisResponse
 from app.services import analyze_text_with_gemini
 from app.nlp import segment_words, split_sentences
+from app.file_extractor import extract_text_from_file
 
 app = FastAPI(
     title="Smart Reader Assistant API",
@@ -19,50 +20,66 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
+# --- 1. La fonction pipeline unique ---
+def process_text_pipeline(raw_text: str) -> TextAnalysisResponse:
+    """
+    Pipeline unique : valide la longueur, applique le NLP local,
+    interroge Gemini et assemble la réponse finale.
+    """
+    cleaned_text = raw_text.strip()
+    if len(cleaned_text) < 3:
+        raise HTTPException(
+            status_code=400, 
+            detail="Le texte fourni doit contenir au moins 3 caractères."
+        )
+
+    try:
+        # Traitement NLP local
+        tokens = segment_words(cleaned_text)
+        sentences = split_sentences(cleaned_text)
+
+        # Appel du service Gemini
+        result = analyze_text_with_gemini(cleaned_text)
+
+        # Vérification du contenu pédagogique
+        if not result.vocabulary and not result.grammar and not result.quiz:
+            raise HTTPException(
+                status_code=422, 
+                detail="Le texte fourni ne semble pas être un contenu pédagogique, compréhensible ou en chinois."
+            )
+
+        return TextAnalysisResponse(
+            segmented_tokens=tokens,
+            sentences=sentences,
+            vocabulary=result.vocabulary,
+            grammar=result.grammar,
+            quiz=result.quiz
+        )
+
+    except HTTPException:
+        # Propage les erreurs 400/422 sans les masquer
+        raise
+    except Exception as e:
+        # Capture les pannes réseau ou plantages d'API
+        raise HTTPException(
+            status_code=500, 
+            detail=f"Erreur lors du traitement : {str(e)}"
+        )
+
+
+# --- 2. Les routes d'entrée (très légères) ---
+
 @app.get("/")
 def read_root():
     return {"message": "Bienvenue sur l'API Smart Reader Assistant !"}
 
 @app.post("/analyze-text", response_model=TextAnalysisResponse)
 def analyze_text(request: AnalysisRequest):
-    """
-    Endpoint qui reçoit du texte, l'envoie à Gemini et renvoie l'analyse structurée.
-    """
+    """Reçoit du texte JSON brut et le passe au pipeline."""
+    return process_text_pipeline(request.text)
 
-
-    cleaned_text = request.text.strip()
-    if len(cleaned_text) < 3 :
-        raise HTTPException(status_code=400, detail="Le texte fourni doit être supérieur à 3 caractères pour être analysé.")
-
-
-
-    try:
-        # Appel du service Gemini
-        result = analyze_text_with_gemini(request.text)
-
-
-        #Découpage NLP local (Jieba + regex)
-        tokens = segment_words(cleaned_text)
-        sentences = split_sentences(cleaned_text)
-
-        # Si Gemini a renvoyé des listes vides car le texte n'a aucun sens
-        if not result.vocabulary and not result.grammar and not result.quiz:
-            raise HTTPException(
-                status_code=422, 
-                detail="Le texte fourni ne semble pas être un contenu pédagogique, compréhensible ou bien pas chinois."
-            )
-        else :
-            return TextAnalysisResponse(
-            segmented_tokens=tokens,
-            sentences=sentences,
-            vocabulary=result.vocabulary,
-            grammar=result.grammar,
-            quiz=result.quiz)
-
-        
-    except Exception as e:
-        # En cas d'erreur de l'API ou de réseau, on renvoie un code 500
-        raise HTTPException(
-            status_code=500, 
-            detail=f"Erreur lors de l'analyse avec Gemini : {str(e)}"
-        )
+@app.post("/analyze-file", response_model=TextAnalysisResponse)
+async def analyze_file(file: UploadFile = File(...)):
+    """Extrait le texte du fichier (PDF/TXT) puis le passe au pipeline."""
+    extracted_text = await extract_text_from_file(file)
+    return process_text_pipeline(extracted_text)
