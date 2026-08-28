@@ -1,10 +1,10 @@
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
-# Modèle pour la requête entrante
+# --- Modèle pour la requête entrante ---
 class AnalysisRequest(BaseModel):
     text: str
 
-# Modèles pour la réponse
+# --- Modèles pour les données extraites ---
 class WordDefinition(BaseModel):
     word: str
     pinyin: str
@@ -13,15 +13,20 @@ class WordDefinition(BaseModel):
 class GrammarRule(BaseModel):
     point: str
     explanation: str
+    hsk_level: int = Field(
+        default=3, 
+        description="Niveau HSK estimé de la règle de 1 à 9"
+    )
 
 class QuizQuestion(BaseModel):
     question: str
     options: list[str]
     answer: str
 
+# --- Modèle pour la réponse finale ---
 class TextAnalysisResponse(BaseModel):
-    segmented_tokens: list[str]      # Mots découpés par Jieba (ex: ["我", "学习", "汉语"])
-    sentences: list[str]             # Phrases découpées (ex: ["Phrase 1...", "Phrase 2..."])
-    vocabulary: list[WordDefinition] # Enrichi par Gemini
-    grammar: list[GrammarRule]       # Enrichi par Gemini
-    quiz: list[QuizQuestion]         # Enrichi par Gemini
+    segmented_tokens: list[str]
+    sentences: list[str]
+    vocabulary: list[WordDefinition]
+    grammar: list[GrammarRule]
+    quiz: list[QuizQuestion]
